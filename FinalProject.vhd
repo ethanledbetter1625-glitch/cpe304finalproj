@@ -1,6 +1,6 @@
 --When you make changes, initial and date them with a comment.
 --ALWAYS ALWAYS ALWAYS PULL FROM ORIGIN BEFORE MAKING CHANGES
-
+--reverted? testing. . .
 --HOW CUSTOMER MODE WORKS --EL 11/27/2026
 --  controls:
 --    keypad : type a 2 digit item number, row digit then column digit (1-4 each, so items 11 to 44)
