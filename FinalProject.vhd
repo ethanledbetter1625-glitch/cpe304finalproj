@@ -143,6 +143,8 @@ ARCHITECTURE FPArch OF FinalProject IS
 	signal addr_ok   : std_logic;                         --1 when both digits are 1-4 (a real slot in the 4x4 ram)
 	signal sel_addr  : std_logic_vector(7 downto 0) := x"11"; --picked item number, sent to the ram
 	signal bad_addr  : std_logic_vector(7 downto 0) := x"FF"; --copy of a bad item number for the "Err" message
+	signal sel_data  : std_logic_vector(11 downto 0) := x"100"; --picked data sent to RAM
+	signal data_ok   : std_logic;                          --1 when the item price for tech is between $0.05 and $9.99
 
 	--ram --Graham Fales 11/14/2026
 	signal R_W        : std_logic;                     --0 = write, 1 = read
@@ -152,6 +154,7 @@ ARCHITECTURE FPArch OF FinalProject IS
 	signal data_R_out : std_logic_vector(11 downto 0); --price that was read, 3 bcd digits
 	signal ram_wait   : integer range 0 to 7 := 0;     --gt_price holds Ram_Enter low for 8 clocks so the ram fsm
 	                                                   --  can go standby -> read_st and put the price out --EL 11/27/2026
+
 
 	--leds --Graham Fales 11/14/2026
 	signal LED_E   : std_logic_vector(3 downto 0); --from Payment (kicked back coins)
@@ -183,11 +186,23 @@ ARCHITECTURE FPArch OF FinalProject IS
 	--  vend_st   : wait for the dispenser to finish
 	--  hold_st   : leave the vend/refund message up for 2 sec
 	--  clear_st  : wipe the keypad, payment and picked item, then start over
-	type FSM_states is (std_mode,gt_price,disp_pay,err_item,err_sel,err_short,vend_go,ref_go,vend_st,hold_st,clear_st);
+	--  
+	--  Tech mode Additions Graham Fales 12/2/2026
+	--
+	--  std_Tech  :waiting for item number, price cannot be entered
+	--  price_prep: sets up RAM to write and keypad to record data
+	--  new_price : waiting for valid price
+	--  save_price: let the RAM clock
+	--  clear_st_tech : wipe the keypad and start over
+	--  err_addrs : invalid item number entered
+	--  err_price : invalid price entered
+	--  err_no_sel: no selection entered, user tried to save
+	type FSM_states is (std_mode,gt_price,disp_pay,err_item,err_sel,err_short,vend_go,ref_go,vend_st,hold_st,clear_st,
+	    std_Tech,price_prep,new_price,save_price,clear_st_tech,err_addrs,err_price,err_no_sel,get_price_tech);
 	signal state : FSM_states := std_mode;
 
 	--what the displays show, set by the fsm and read by the display mux --EL 11/27/2026
-	type disp_modes is (d_select,d_price,d_vend,d_refund,d_bad_item,d_short,d_no_item);
+	type disp_modes is (d_select,d_price,d_vend,d_refund,d_bad_item,d_short,d_no_item,d_bad_price,d_save,d_ch_price,d_select_tec);
 	signal disp_mode : disp_modes := d_select;
 
 	--maintenance mode hookup for ChangePrices --Nicholas Winowitch 11/18/2026
@@ -251,7 +266,9 @@ BEGIN
 		         address     => address_k,
 		         data        => data_kpad,
 		         reg_changed => addrs_changed);
-
+   --
+					
+					
 	--sync addrs_changed into the clk_in domain and catch the press edge --EL 11/27/2026
 	kp_sync_proc : process(clk_in)
 	begin
@@ -266,7 +283,11 @@ BEGIN
 	addr_ok <= '1' when (unsigned(address_k(7 downto 4)) >= 1 and unsigned(address_k(7 downto 4)) <= 4 and
 	                     unsigned(address_k(3 downto 0)) >= 1 and unsigned(address_k(3 downto 0)) <= 4)
 	           else '0';
-
+   --Keypad data in must be less greater than $0.05 and less than $9.99
+	data_ok <= '1' when (unsigned(data_kpad(11 downto 8)) >= 0 and unsigned(data_kpad(11 downto 8)) <= 9 and
+	                     unsigned(data_kpad(7 downto 4)) >= 0 and unsigned(data_kpad(7 downto 4)) <= 9 and 
+								unsigned(data_kpad(3 downto 0)) >= 5 and unsigned(data_kpad(3 downto 0)) <= 9)
+						else '0';
 	--ram --Graham Fales 11/14/2026
 	Ram : entity work.RAM_Entity
 		port map(Clk         => clk_in,
@@ -278,9 +299,9 @@ BEGIN
 		         Data_out    => data_r_out);
 
 	--customer mode only reads the ram --EL 11/27/2026
-	R_W       <= '1';
-	data_r_in <= (others => '0');
-	address_r <= sel_addr; --latched item number, so typing a new one doesnt mess with the ram
+	--R_W       <= '1';--Commented by GF 12/2/2026
+	data_r_in <= sel_data; --latched data from keypad GF 12/2/2026
+	address_r <= sel_addr; --latched item number, so typing a new one doesn't mess with the ram
 
 	--3 bcd digits from the ram into one cents value --EL 11/17/2026
 	to_int : entity work.To_Int_Entity port map(data_r_out, p_hund, p_ten, p_one);
@@ -354,7 +375,15 @@ BEGIN
 		--"Add" + amount still owed
 		C_A & C_D & C_D & money3(owed)                                                             when d_short,
 		--"SELECt"
-		C_S & C_E & C_L & C_E & C_C & C_T                                                          when d_no_item;
+		C_S & C_E & C_L & C_E & C_C & C_T                                                          when d_no_item,
+		--"retry"--
+		C_R & C_E & C_T & C_R & C_4 & C_BLANK                                                      when d_bad_price,
+		--"lod + price"--
+		C_L & C_0 & C_D & key_dig(sel_data(11 downto 8)) & key_dig(sel_data(7 downto 4)) & key_dig(sel_data(3 downto 0)) when d_save,
+		--"--- + price"--
+		money3(item_price) & key_dig(data_kpad(11 downto 8)) & key_dig(data_kpad(7 downto 4)) & key_dig(data_kpad(3 downto 0)) when d_ch_price,
+		--"-- blank + tEC"--
+		key_dig(address_k(7 downto 4)) & key_dig(address_k(3 downto 0)) & C_BLANK & C_T & C_E & C_C when d_select_tec;
 
 	--EL 11/17/2026
 	disp : entity work.Part2
@@ -388,6 +417,7 @@ BEGIN
 			bad_addr       <= x"FF";
 			key_count      <= 0;
 			ram_wait       <= 0;
+			R_W <= '1';
 
 		elsif rising_edge(clk_in) then
 
@@ -407,10 +437,17 @@ BEGIN
 			case state is
 
 				when std_mode => --waiting on an item number, coins can already go in
+				   
+					reg_sel <= '1'; --address register
+					R_W <= '1';
 					disp_mode <= d_select;
 					item_sel  <= '0';
-
-					if (key_count = 2 and kp_held = '0') then
+               --Key2 sends to tech mode
+					if (Key2 = '0') then
+					   state <= std_Tech;
+						clear_addrs <= '1'; --Tech can start fresh
+						key_count <= 0;
+					elsif (key_count = 2 and kp_held = '0') then
 						--2nd digit typed and let go, the number is done
 						if (addr_ok = '1') then
 							sel_addr <= address_k;
@@ -555,7 +592,117 @@ BEGIN
 					dispense_amt <= 0;
 					disp_mode    <= d_select;
 					state        <= std_mode;
+					
+				when std_Tech => --Get address for technician
+				   disp_mode <= d_select_tec;
+				   reg_sel <= '1';
+					if (Key2 ='0') then
+					   state <= std_mode;
+						clear_addrs <= '1';
+						key_count <= 0;
+					elsif (key_count = 2 and kp_held = '0') then
+						--2nd digit typed and let go, the number is done
+						if (addr_ok = '1') then
+							sel_addr <= address_k;
+							ram_wait <= 0;
+							state    <= get_price_tech;
+						else
+							bad_addr    <= address_k;
+							timer_start <= '1';
+							state       <= err_addrs;
+						end if;
+						clear_addrs <= '1'; --wipe the keypad so the next number starts fresh
+						key_count   <= 0;
 
+					elsif (vend_pulse = '1') then --Used for 
+						--save with no item, money stays put
+						timer_start <= '1';
+						state       <= err_no_sel;
+
+					elsif (cancel_pulse = '1') then
+						state <= std_Tech;
+						clear_addrs <= '1';
+					   key_count   <= 0;--Wipe any numbers and start fresh
+					end if;
+					
+				when get_price_tech => --Read RAM for current price
+				   disp_mode <= d_ch_price;
+				   R_W <= '1';
+					if (ram_wait >= 7) then
+					   state      <= price_prep;
+						item_price <= price;
+					else
+					   ram_wait <= ram_wait + 1;
+						state <= get_price_tech;
+						RAM_Enter <= '0';
+					end if;
+					
+				when price_prep => 
+				   R_W     <= '0';
+					reg_sel <= '0';
+					state   <= new_price;
+					
+				when new_price => --item picked, show dashes and price being entered
+					disp_mode <= d_ch_price; 
+
+					if (vend_pulse = '1') then
+						if (data_ok = '1') then
+                     sel_data <= data_kpad;
+							state        <= save_price;
+							timer_start <= '1';
+						else
+							--invalid price
+							timer_start <= '1';
+							state       <= err_price;
+				   end if;
+
+					elsif (cancel_pulse = '1') then
+						state <= clear_st_tech;
+					end if;   
+					
+            when save_price => --Waits two seconds so that ram can clock, then proceeds to clear state
+				   RAM_Enter <= '0';
+				   --Display lod + price
+					disp_mode <= d_save;
+					--Wait for the ram to clock
+					if (timer_done = '1') then
+						state <= clear_st_tech;
+					else
+						state      <= save_price;
+					end if;
+					
+		      when err_addrs =>
+				   disp_mode   <= d_bad_item;
+					clear_addrs <= '1';  --ignore the keypad while the message is up
+					key_count   <= 0;
+					if (timer_done = '1') then
+						state <= std_Tech;
+					end if;
+					
+				when err_no_sel =>
+				   disp_mode   <= d_no_item;
+					clear_addrs <= '1';
+					key_count   <= 0;
+					if (timer_done = '1') then
+						state <= std_Tech;
+					end if;
+					
+				when err_price =>
+				   --display retry-
+					disp_mode   <= d_bad_price;
+					clear_addrs <= '1';
+					key_count   <= 0;
+					if (timer_done = '1') then
+						state <= new_price;
+					end if;
+					
+				when clear_st_tech =>  			
+					R_W <= '1';
+					reg_sel <= '1';
+					clear_addrs <= '1';
+					key_count    <= 0;
+					disp_mode    <= d_select;
+					state        <= std_Tech;
 				when others =>
 					state <= std_mode;
 			end case;
