@@ -33,7 +33,7 @@ architecture RAM of Ram_Entity is
 	signal Adrs1 : integer range 0 to 4;
 	signal Adrs2 : integer range 0 to 4;
 	--Creating an enumerated type that will contain the states for the FSM
-	type FSM_states is (standby,write_st,read_st);
+	type FSM_states is (standby,write_st,read_st,wait_st);
 	--Creating a signal that will contain the state of the FSM
 	signal state : FSM_states := standby;
 begin
@@ -64,10 +64,8 @@ begin
 				
 				when write_st =>
 				   RAM(Adrs1,Adrs2)<= Data_in;
-					if (R_W = '1') then
-					   state <= read_st;
-					else state <= write_st;
-					end if;
+					state <= wait_st;
+				
 					
 				when read_st =>
 				   Data_out <= RAM(Adrs1,Adrs2);
@@ -75,6 +73,12 @@ begin
 					   state <= write_st;
 					else state <= read_st;
 					end if;
+				
+				when wait_st =>
+				   if(R_W = '1') then
+					   state <= read_st;
+					else state <= wait_st;
+				   end if;	
 					
 				when others =>
 				   state <= Standby;

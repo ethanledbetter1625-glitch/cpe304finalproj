@@ -123,8 +123,10 @@ ARCHITECTURE FPArch OF FinalProject IS
 	signal key0_hi      : std_logic; --key0 flipped to active high, for entities with an active high reset
 	signal key1_hi      : std_logic; --1 = key1 pressed
 	signal key3_hi      : std_logic; --1 = key3 pressed
+	signal key2_hi      : std_logic; --1 = key2 pressed
 	signal cancel_pulse : std_logic; --1 clock pulse per key1 press
 	signal vend_pulse   : std_logic; --1 clock pulse per key3 press
+	signal tech_pulse   : std_logic; --1 clock pulse per key2 press
 
 	--keypad --Graham Fales 11/14/2026, 11/20/2026
 	signal address_k     : std_logic_vector(7 downto 0);  --2 typed digits, upper nibble = row digit, lower = column digit
@@ -238,6 +240,8 @@ BEGIN
 	key0_hi <= not key0;
 	key1_hi <= not Key1;
 	key3_hi <= not Key3;
+	--GF & NW 12/3/2026 added key2
+	key2_hi <= not Key2;
 
 	db_cancel : entity work.debounce
 		generic map (CNT_MAX => DB_TICKS)
@@ -246,6 +250,15 @@ BEGIN
 		          sw_in    => key1_hi,
 		          sw_out   => open,
 		          sw_pulse => cancel_pulse);
+					 
+	db_tech : entity work.debounce
+		generic map (CNT_MAX => DB_TICKS)
+		port map (clk      => clk_in,
+		          rst      => '0',
+		          sw_in    => key2_hi,
+		          sw_out   => open,
+		          sw_pulse => tech_pulse);				 
+
 
 	db_vend : entity work.debounce
 		generic map (CNT_MAX => DB_TICKS)
@@ -284,9 +297,22 @@ BEGIN
 	                     unsigned(address_k(3 downto 0)) >= 1 and unsigned(address_k(3 downto 0)) <= 4)
 	           else '0';
    --Keypad data in must be less greater than $0.05 and less than $9.99
-	data_ok <= '1' when (unsigned(data_kpad(11 downto 8)) >= 0 and unsigned(data_kpad(11 downto 8)) <= 9 and
-	                     unsigned(data_kpad(7 downto 4)) >= 0 and unsigned(data_kpad(7 downto 4)) <= 9 and 
-								unsigned(data_kpad(3 downto 0)) >= 5 and unsigned(data_kpad(3 downto 0)) <= 9)
+	data_ok <= '1' when (unsigned(data_kpad(11 downto 8)) = 0 and
+	                     unsigned(data_kpad(7 downto 4)) = 0 and unsigned(data_kpad(3 downto 0)) = 5) or 
+								
+								(unsigned(data_kpad(11 downto 8)) >= 1 and unsigned(data_kpad(11 downto 8)) <= 9 and
+	                     unsigned(data_kpad(7 downto 4)) >= 1 and unsigned(data_kpad(7 downto 4)) <= 9 and 
+								((unsigned(data_kpad(3 downto 0)) = 0) or (unsigned(data_kpad(3 downto 0)) = 5))) or 
+								
+								(unsigned(data_kpad(11 downto 8)) = 0 and
+	                     unsigned(data_kpad(7 downto 4)) >= 1 and unsigned(data_kpad(7 downto 4)) <= 9 and 
+								((unsigned(data_kpad(3 downto 0)) = 0) or (unsigned(data_kpad(3 downto 0)) = 5))) or
+								
+								(unsigned(data_kpad(7 downto 4)) = 0 and
+	                     unsigned(data_kpad(11 downto 8)) >= 1 and unsigned(data_kpad(11 downto 8)) <= 9 and 
+								((unsigned(data_kpad(3 downto 0)) = 0) or (unsigned(data_kpad(3 downto 0)) = 5)))
+								
+								
 						else '0';
 	--ram --Graham Fales 11/14/2026
 	Ram : entity work.RAM_Entity
@@ -417,7 +443,7 @@ BEGIN
 			bad_addr       <= x"FF";
 			key_count      <= 0;
 			ram_wait       <= 0;
-			R_W <= '1';
+			R_W            <= '1';
 
 		elsif rising_edge(clk_in) then
 
@@ -443,7 +469,7 @@ BEGIN
 					disp_mode <= d_select;
 					item_sel  <= '0';
                --Key2 sends to tech mode
-					if (Key2 = '0') then
+					if (tech_pulse = '1') then
 					   state <= std_Tech;
 						clear_addrs <= '1'; --Tech can start fresh
 						key_count <= 0;
@@ -595,10 +621,10 @@ BEGIN
 					
 				when std_Tech => --Get address for technician
 				   disp_mode <= d_select_tec;
-				   reg_sel <= '1';
-					if (Key2 ='0') then
+				   reg_sel <= '1';--data register
+					if (tech_pulse = '1') then
 					   state <= std_mode;
-						clear_addrs <= '1';
+					   clear_addrs <= '1';
 						key_count <= 0;
 					elsif (key_count = 2 and kp_held = '0') then
 						--2nd digit typed and let go, the number is done
@@ -631,6 +657,7 @@ BEGIN
 					if (ram_wait >= 7) then
 					   state      <= price_prep;
 						item_price <= price;
+						RAM_Enter <= '1';
 					else
 					   ram_wait <= ram_wait + 1;
 						state <= get_price_tech;
@@ -647,9 +674,9 @@ BEGIN
 
 					if (vend_pulse = '1') then
 						if (data_ok = '1') then
-                     sel_data <= data_kpad;
+                     sel_data     <= data_kpad;
 							state        <= save_price;
-							timer_start <= '1';
+							timer_start  <= '1';
 						else
 							--invalid price
 							timer_start <= '1';
@@ -667,6 +694,7 @@ BEGIN
 					--Wait for the ram to clock
 					if (timer_done = '1') then
 						state <= clear_st_tech;
+						R_W <= '1';
 					else
 						state      <= save_price;
 					end if;
@@ -701,7 +729,7 @@ BEGIN
 					reg_sel <= '1';
 					clear_addrs <= '1';
 					key_count    <= 0;
-					disp_mode    <= d_select;
+					disp_mode    <= d_select_tec;
 					state        <= std_Tech;
 				when others =>
 					state <= std_mode;
