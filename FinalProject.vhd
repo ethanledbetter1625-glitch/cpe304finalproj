@@ -207,19 +207,6 @@ ARCHITECTURE FPArch OF FinalProject IS
 	type disp_modes is (d_select,d_price,d_vend,d_refund,d_bad_item,d_short,d_no_item,d_bad_price,d_save,d_ch_price,d_select_tec);
 	signal disp_mode : disp_modes := d_select;
 
-	--maintenance mode hookup for ChangePrices --Nicholas Winowitch 11/18/2026
-    signal cp_item_valid     : std_logic; --both keypad address digits are 1-4
-    signal cp_purchase_idle  : std_logic; --permission to enter maintenance mode
-    signal cp_setup_active   : std_logic; --1 while ChangePrices is in maintenance mode
-    signal cp_clear_selector : std_logic; --requests clearing the keypad selection
-    signal cp_item_chosen    : std_logic; --1 when an item is selected for editing
-    signal cp_price_error    : std_logic; --1 when an invalid selection or price is detected
-    signal cp_draft_cents    : integer range 0 to 999; --price being entered, cents (135 = $1.35)
-    signal cp_system_reset   : std_logic; --active high reset request
-    signal cp_ram_reset_n    : std_logic; --active low ram reset request
-    signal cp_write_request  : std_logic; --1 clock save request
-    signal cp_address        : std_logic_vector(7 downto 0);  --selected item, x23 = item 23
-    signal cp_price          : std_logic_vector(11 downto 0); --new price in bcd, x135 = $1.35
 	 
 BEGIN
 
