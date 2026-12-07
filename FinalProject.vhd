@@ -32,9 +32,9 @@ entity FinalProject is
 	        COIN_LED_TICKS : integer := 25_000_000);  --kicked back coin led time, 25m @ 50mhz = 0.5 sec
 	port(clk_in : in std_logic;    --50 mhz board clock
 		  key0 : in std_logic;      --active low reset
-		  Key2 : in std_logic;      --active low maintenance button, not used in customer mode --Nicholas Winowitch 11/18/2026
-		  Key1 : in std_logic;      --active low cancel/refund --Graham Fales 11/21/2026
-		  Key3 : in std_logic;      --active low vend --Graham Fales 11/20/2026
+		  key2 : in std_logic;      --active low maintenance button, not used in customer mode --Nicholas Winowitch 11/18/2026
+		  key1 : in std_logic;      --active low cancel/refund --Graham Fales 11/21/2026
+		  key3 : in std_logic;      --active low vend --Graham Fales 11/20/2026
 		  LEDR : out std_logic_vector(3 downto 0); --coin leds --CC 11/18/2026
 		  row : inout std_logic_vector(3 downto 0);    --keypad rows --Graham Fales 11/14/2026
 		  column : inout std_logic_vector(2 downto 0); --keypad columns --Graham Fales 11/14/2026
@@ -238,10 +238,10 @@ BEGIN
 
 	--button debounce, buttons are active low so they get flipped first --EL 11/27/2026
 	key0_hi <= not key0;
-	key1_hi <= not Key1;
-	key3_hi <= not Key3;
+	key1_hi <= not key1;
+	key3_hi <= not key3;
 	--GF & NW 12/3/2026 added key2
-	key2_hi <= not Key2;
+	key2_hi <= not key2;
 
 	db_cancel : entity work.debounce
 		generic map (CNT_MAX => DB_TICKS)
@@ -468,7 +468,7 @@ BEGIN
 					R_W <= '1';
 					disp_mode <= d_select;
 					item_sel  <= '0';
-               --Key2 sends to tech mode
+               --key2 sends to tech mode
 					if (tech_pulse = '1') then
 					   state <= std_Tech;
 						clear_addrs <= '1'; --Tech can start fresh
